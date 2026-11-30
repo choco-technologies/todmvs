@@ -374,6 +374,36 @@ static void outer_shadow(list_t* l, const dmvsi_shadow_t* s, double alpha, doubl
     }
 }
 
+/* A corner of an inset shadow inside a rounded hole: radial around the center (cx, cy) of the hole's rounded corner (radius
+ * `edge` - nothing past it, it is not the element's). The shadow there is alpha Phi(u / sigma), u how far the point is outside
+ * the shape's rounded corner (radius r): d - r, d the distance from the center moved by the shape's offset along the corner's
+ * diagonal (`shift`: a shape moved away from the corner leaves more of it outside) */
+static void inset_corner_piece(list_t* l, const falloff_t* f, box_t b, double cx, double cy, double r, double edge, double shift)
+{
+    piece_t* p = add_piece(l, PIECE_RECT, b);
+    if (p == NULL)
+        return;
+    double w = (double)(b.x1 - b.x0), h = (double)(b.y1 - b.y0), reach = edge + 1.0;
+    p->paint.kind = DMVSI_PAINT_RADIAL;
+    p->paint.cx = iround((cx - (double)b.x0) / w * 10000.0);
+    p->paint.cy = iround((cy - (double)b.y0) / h * 10000.0);
+    p->paint.rx = iround(reach / w * 10000.0);
+    p->paint.ry = iround(reach / h * 10000.0);
+    p->paint.count = (uint8_t)CORNER_STOPS;
+    for (uint32_t i = 0; i < CORNER_STOPS; i++)
+    {
+        double t = (double)i / (double)(CORNER_STOPS - 2U);
+        double d = (i + 1U == CORNER_STOPS) ? reach : edge * t;
+        double a = (i + 1U == CORNER_STOPS) ? 0.0 : f->alpha * phi((d + shift - r) / f->sigma);
+        p->paint.stops[i].color = with_alpha(f->color, a);
+        p->paint.stops[i].position = (uint16_t)iround(d / reach * 10000.0);
+    }
+    if (p->paint.rx <= 0 || p->paint.ry <= 0)
+        l->count--;
+    else
+        keep_if_visible(l, p);
+}
+
 static void inset_shadow(list_t* l, const dmvsi_shadow_t* s, double alpha, double sigma)
 {
     box_t S = snap_rect(&s->shape), H = snap_rect(&s->hole);
@@ -396,9 +426,37 @@ static void inset_shadow(list_t* l, const dmvsi_shadow_t* s, double alpha, doubl
     int32_t left_end = (S.x0 + e < H.x1) ? S.x0 + e : H.x1;
     int32_t right_start = (S.x1 - e > left_end) ? S.x1 - e : left_end;
 
+    /* A rounded hole: the strips run between its corners, the corners are radial (inset_corner_piece()) */
+    int32_t rh = iround((double)s->hole_radius / DMVSI_UNIT);
+    int32_t half = ((H.x1 - H.x0 < H.y1 - H.y0) ? H.x1 - H.x0 : H.y1 - H.y0) / 2;
+    if (rh > half)
+        rh = half;
+    double rs = (double)s->radius / DMVSI_UNIT;
+    if (rh > 0)
+    {
+        const int32_t corner[4][4] = {
+            { H.x0, H.y0, H.x0 + rh, H.y0 + rh }, { H.x1 - rh, H.y0, H.x1, H.y0 + rh },
+            { H.x0, H.y1 - rh, H.x0 + rh, H.y1 }, { H.x1 - rh, H.y1 - rh, H.x1, H.y1 },
+        };
+        const double center[4][2] = {
+            { (double)(H.x0 + rh), (double)(H.y0 + rh) }, { (double)(H.x1 - rh), (double)(H.y0 + rh) },
+            { (double)(H.x0 + rh), (double)(H.y1 - rh) }, { (double)(H.x1 - rh), (double)(H.y1 - rh) },
+        };
+        const double outward[4][2] = { { -1.0, -1.0 }, { 1.0, -1.0 }, { -1.0, 1.0 }, { 1.0, 1.0 } };
+        double ox = ((double)(S.x0 + S.x1) - (double)(H.x0 + H.x1)) / 2.0;
+        double oy = ((double)(S.y0 + S.y1) - (double)(H.y0 + H.y1)) / 2.0;
+        for (uint32_t c = 0; c < 4U; c++)
+        {
+            box_t b = { corner[c][0], corner[c][1], corner[c][2], corner[c][3] };
+            double shift = -(ox * outward[c][0] + oy * outward[c][1]) * 0.70710678118654752;
+            inset_corner_piece(l, &f, b, center[c][0], center[c][1], rs, (double)rh, shift);
+        }
+    }
+
     /* The falloff is Phi(distance outside S / sigma): u is that distance */
-    box_t top = { H.x0, H.y0, H.x1, top_end }, bottom = { H.x0, bottom_start, H.x1, H.y1 };
-    box_t left = { H.x0, top_end, left_end, bottom_start }, right = { right_start, top_end, H.x1, bottom_start };
+    box_t top = { H.x0 + rh, H.y0, H.x1 - rh, top_end }, bottom = { H.x0 + rh, bottom_start, H.x1 - rh, H.y1 };
+    box_t left = { H.x0, (rh > 0) ? H.y0 + rh : top_end, left_end, (rh > 0) ? H.y1 - rh : bottom_start };
+    box_t right = { right_start, left.y0, H.x1, left.y1 };
     if (!box_empty(&top))
         linear_piece(l, &f, top, 180, (double)(S.y0 - top.y0), (double)(S.y0 - top.y1), true);
     if (!box_empty(&bottom))
