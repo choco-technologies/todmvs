@@ -227,6 +227,40 @@ DMOD_TEST_STEP(libtodmvs_paints_shadows_around_what_casts_them)
     DMOD_TEST_EXPECT_TRUE(assembles(TEST_FILE("shadows.dmvs"), TEST_FILE("shadows.dmv")));
 }
 
+DMOD_TEST_STEP(libtodmvs_fades_an_outer_shadow_out_to_nothing)
+{
+    dmvsi_doc_t doc = dmvsi_new();
+    dmvsi_shadow_t s;
+    (void)dmvsi_set_view(doc, "fade", 200, 200);
+    memset(&s, 0, sizeof(s));
+    rect(&s.shape, 40, 47, 100, 60);
+    rect(&s.hole, 40, 40, 100, 60);
+    s.radius = DMVSI_PX(20);
+    s.hole_radius = DMVSI_PX(20);
+    s.sigma = DMVSI_PX(9);
+    s.color = 0x33000000u;
+    DMOD_TEST_EXPECT_EQ(dmvsi_add_shadow(doc, &s), 0);
+    DMOD_TEST_EXPECT_EQ(libtodmvs_write(doc, TEST_FILE("fade.dmvs"), NULL, NULL), 0);
+    dmvsi_free(doc);
+
+    /* Where the shadow stops, every gradient of it has no color left: a faint step there is a visible frame of the box */
+    const char* v = read_file(TEST_FILE("fade.dmvs"));
+    uint32_t gradients = 0;
+    for (const char* p = v; *p != '\0'; p++)
+    {
+        if (strncmp(p, ".gradient", 9) != 0)
+            continue;
+        const char* end = p;
+        for (; *end != '\0' && *end != '\n'; end++)
+            ;
+        DMOD_TEST_EXPECT_TRUE(end - p > 14);
+        DMOD_TEST_EXPECT_TRUE(strncmp(end - 13, "#00000000 100", 13) == 0);
+        gradients++;
+        p = end - 1;
+    }
+    DMOD_TEST_EXPECT_TRUE(gradients >= 3u);
+}
+
 DMOD_TEST_STEP(libtodmvs_reports_what_it_cannot_write)
 {
     dmvsi_doc_t doc = dmvsi_new();

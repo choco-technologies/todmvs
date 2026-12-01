@@ -122,12 +122,14 @@ typedef struct
     double      sigma;
     double      r;                  /* Outer: the shape's radius */
     double      scale;              /* Outer: of the falloff, so the middle is a blurred rectangle's */
+    double      cut;                /* Outer: taken off the falloff, so it ends in nothing where it stops (not in a step) */
 } falloff_t;
 
 /* Outer: at distance u from the core */
 static double outer(const falloff_t* f, double u)
 {
-    return f->alpha * f->scale * phi((f->r - u) / f->sigma);
+    double a = f->alpha * f->scale * phi((f->r - u) / f->sigma) - f->cut;
+    return (a < 0.0) ? 0.0 : a;
 }
 
 /* How far from the core an outer shadow is still visible (at most `reach`) */
@@ -326,6 +328,7 @@ static void outer_shadow(list_t* l, const dmvsi_shadow_t* s, double alpha, doubl
         reach = visible;                            /* The rest is too faint to see */
     if (reach <= 0)
         return;
+    f.cut = outer(&f, (double)reach);               /* (the falloff is painted out to `reach`: there it reaches nothing) */
 
     box_t pieces[4];
     box_t center = K;
