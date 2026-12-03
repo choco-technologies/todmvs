@@ -915,6 +915,20 @@ static void write_nodes(writer_t* w, const dmvsi_node_t* first, const box_t* ori
                 write_text(w, &n->u.text, origin);
                 w->r.instructions++;
                 continue;
+            case DMVSI_NODE_BACKDROP:
+            {
+                const dmvsi_backdrop_t* filter = &n->u.backdrop;
+                const box_t r = snap_rect(&filter->rect);
+                const int sigma = snap(filter->sigma);
+                if (sigma <= 0)
+                    break;
+                op(w, "BACKDROP");
+                text_fmt(&w->code, "%d, %d, %d, %d, %d, %d\n",
+                         r.x0 - origin->x0, r.y0 - origin->y0, r.x1 - r.x0, r.y1 - r.y0,
+                         sigma, snap(filter->radius));
+                w->r.instructions++;
+                continue;
+            }
             case DMVSI_NODE_IMAGE:
                 write_image(w, &n->u.image, origin);
                 w->r.instructions++;
