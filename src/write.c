@@ -766,7 +766,8 @@ static void write_group(writer_t* w, const dmvsi_node_t* n, const box_t* origin,
     /* A clip as large as what clips already (the screen, its box) clips nothing: no box for it */
     box_t given = snap_rect(&g->rect);
     bool needless = clips && box_covers(&given, clip) && box_covers(&given, origin);
-    if ((!clips || needless) && g->opacity == 255 && !scrolls && !bound && n->click == 0 && n->scrolled == 0)
+    if ((!clips || needless) && g->opacity == 255 && !scrolls && !bound && n->click == 0 &&
+        n->long_press == 0 && n->scrolled == 0)
     {
         write_nodes(w, n->first, origin, clip);
         return;
@@ -842,6 +843,11 @@ static void write_group(writer_t* w, const dmvsi_node_t* n, const box_t* origin,
     {
         op(w, "ON");
         text_fmt(&w->code, "CLICK, h%u\n", (unsigned)n->click);
+    }
+    if (n->long_press != 0)
+    {
+        op(w, "ON");
+        text_fmt(&w->code, "LONG, h%u\n", (unsigned)n->long_press);
     }
     if (n->scrolled != 0 && scrolls)
     {
